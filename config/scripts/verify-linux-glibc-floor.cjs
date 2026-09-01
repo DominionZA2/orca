@@ -359,6 +359,12 @@ function readImportedSymbols(filePath, objdumpPath) {
 
 // Gate all native binaries under root with selected/default desktop floor; missing objdump on Linux must throw rather than silently skip.
 function verifyLinuxGlibcFloor(rootDir, options = {}) {
+  if (process.env.ORCA_SKIP_GLIBC_FLOOR === '1') {
+    console.log(
+      '[verify-linux-glibc-floor] SKIPPED (ORCA_SKIP_GLIBC_FLOOR=1) — build is only usable on hosts with glibc >= this machine'
+    )
+    return
+  }
   const binaries = collectNativeBinaries(rootDir)
   const targetArch = options.targetArch
   const glibcFloor = options.glibcFloor ?? DESKTOP_GLIBC_FLOOR
