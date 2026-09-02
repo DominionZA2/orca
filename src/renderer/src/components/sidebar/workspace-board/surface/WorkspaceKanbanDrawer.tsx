@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef } from 'react'
+import { buildWorkspaceBoardWorktrees } from '../projection/workspace-kanban-folder-workspaces'
 import { useAppStore } from '@/store'
 import { useAllWorktrees } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import { useRepoMap } from '@/store/repos/use-repository-catalog'
@@ -86,6 +87,16 @@ function WorkspaceKanbanDrawerContent({
     () => buildWorktreeManualOrderCatalog({ worktrees: allWorktrees, folderWorkspaces }),
     [allWorktrees, folderWorkspaces]
   )
+  const workspaceLineageByChildKey = useAppStore((s) => s.workspaceLineageByChildKey)
+  const boardSourceWorktrees = useMemo(
+    () =>
+      buildWorkspaceBoardWorktrees({
+        worktrees: allWorktrees,
+        folderWorkspaces,
+        workspaceLineageByChildKey
+      }),
+    [allWorktrees, folderWorkspaces, workspaceLineageByChildKey]
+  )
   const {
     activeWorktreeIdentity,
     boardDragGroups,
@@ -100,7 +111,7 @@ function WorkspaceKanbanDrawerContent({
   } = useWorkspaceKanbanBoardProjection({
     activeWorktreeId,
     activeWorkspaceExecutionHostId,
-    allWorktrees,
+    allWorktrees: boardSourceWorktrees,
     open,
     repoMap,
     sortBy,
@@ -210,7 +221,7 @@ function WorkspaceKanbanDrawerContent({
     handleAddStatus,
     handleRemoveStatus
   } = useWorkspaceKanbanStatusActions({
-    allWorktrees,
+    allWorktrees: boardSourceWorktrees,
     workspaceStatuses: localWorkspaceStatuses,
     boardStatuses,
     setWorkspaceStatuses,
