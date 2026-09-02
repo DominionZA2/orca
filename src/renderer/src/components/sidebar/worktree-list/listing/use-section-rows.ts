@@ -159,7 +159,8 @@ export function useSidebarSectionRows(args: SectionRowsArgs) {
         hostLabelById,
         defaultHostId,
         pinnedDisplayPolicy: args.pinnedDisplayPolicy,
-        filterRepoIds: args.filterRepoIds
+        filterRepoIds: args.filterRepoIds,
+        workspaceLineageByChildKey: args.workspaceLineageByChildKey
       }),
     [
       args.groupBy,
@@ -181,7 +182,8 @@ export function useSidebarSectionRows(args: SectionRowsArgs) {
       pendingCreations,
       hostLabelById,
       args.pinnedDisplayPolicy,
-      args.filterRepoIds
+      args.filterRepoIds,
+      args.workspaceLineageByChildKey
     ]
   )
   const effectiveCollapsedGroups = useEffectiveCollapsedGroups({

@@ -13,11 +13,12 @@ import {
 import type { OrderedGroupEntry } from './worktree-group-entry'
 import type { ProjectGroupingIndex } from '../project-section-grouping'
 import {
+  appendFolderWorkspaceRows,
   appendWorktreeRows,
-  buildFolderWorkspaceRow,
   buildImportedWorktreesCardRow,
   buildNewExternalWorktreesInboxRow,
-  buildPendingCreationRow
+  buildPendingCreationRow,
+  type FolderAttachedRows
 } from './row-builders'
 import type {
   ImportedWorktreesCardCandidate,
@@ -45,6 +46,8 @@ export type SectionAppendContext = {
   mixedWorktreeHostContextLabels: Map<string, string> | undefined
   noticeHostContextLabelByRepoId: Map<string, NoticeHostContext> | undefined
   occurrencePlan: WorktreeOccurrencePlan<Worktree>
+  /** Worktrees nested beneath each folder workspace row. */
+  folderAttached: FolderAttachedRows
 }
 
 export function appendOrderedGroups(
@@ -186,9 +189,12 @@ export function appendOrderedGroups(
         hostContextLabelByRepoId,
         hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
       })
-      for (const pair of folderPairs) {
-        result.push(buildFolderWorkspaceRow(pair, projectGroupDepth))
-      }
+      appendFolderWorkspaceRows(result, folderPairs, projectGroupDepth, {
+        folderAttached: ctx.folderAttached,
+        repoOf,
+        collapsedGroups,
+        hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
+      })
     }
   }
 }

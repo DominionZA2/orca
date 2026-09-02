@@ -107,6 +107,11 @@ export type FolderWorkspaceRow = {
   projectGroup: ProjectGroup
   depth: number
   groupDepth: number
+  /** Worktrees whose workspace lineage names this folder workspace as parent;
+   *  they render nested beneath the row instead of as rows of their own. */
+  attachedChildCount?: number
+  attachedGroupKey?: string
+  attachedCollapsed?: boolean
 }
 
 /** Stable create/repo identity only: subscribing to full progress records would rebuild the list on phase/loader churn. */

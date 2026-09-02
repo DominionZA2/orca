@@ -135,6 +135,7 @@ const WorktreeList = React.memo(function WorktreeList({
     allWorktrees,
     worktreeMap,
     worktreeLineageById,
+    workspaceLineageByChildKey,
     projectGroups,
     folderWorkspaces,
     projectGrouping,

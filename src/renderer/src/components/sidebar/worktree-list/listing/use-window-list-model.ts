@@ -45,6 +45,7 @@ export function useWindowSidebarListModel(args: SidebarListModelArgs): SidebarLi
     repoMap,
     worktreeMap: args.worktreeMap,
     worktreeLineageById: args.worktreeLineageById,
+    workspaceLineageByChildKey: args.workspaceLineageByChildKey,
     prCache: args.prCache,
     settings: args.settings,
     workspaceStatuses: args.workspaceStatuses,

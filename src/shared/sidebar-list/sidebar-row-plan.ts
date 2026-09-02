@@ -2,7 +2,7 @@ import type { FolderWorkspace } from '../folder-workspace-types'
 import type { ProjectGroup } from '../project-group-types'
 import type { Repo } from '../repo-types'
 import type { ProjectOrderBy } from '../ui-chrome-types'
-import type { WorktreeLineage } from '../worktree/lineage-types'
+import type { WorkspaceLineage, WorktreeLineage } from '../worktree/lineage-types'
 import type { WorkspaceStatusDefinition, Worktree } from '../worktree/types'
 import type { ExecutionHostId } from '../execution-host'
 import { ALL_GROUP_KEY, PINNED_GROUP_KEY } from './group-keys'
@@ -20,6 +20,7 @@ import {
   type WorktreeOccurrenceSection
 } from '../worktree-occurrence-plan'
 import { getWorktreeHostIdentity } from '../worktree/host-qualified-identity'
+import { folderWorkspaceKey } from '../workspace-scope'
 import type { OrderedGroupEntry, WorktreeGroupEntry } from './worktree-group-entry'
 import type { ProjectSectionModel } from '../project-section-grouping'
 import {
@@ -29,10 +30,12 @@ import {
 import { getSidebarLineageChildren } from './pinned-section-worktrees'
 import { emitPinnedGroup } from './pinned-group-rows'
 import {
+  appendFolderWorkspaceRows,
   appendWorktreeRows,
-  buildFolderWorkspaceRow,
-  buildPendingCreationRow
+  buildPendingCreationRow,
+  type FolderAttachedRows
 } from './row-builders'
+import { getAttachedWorktreesByFolderWorkspaceId } from './folder-workspace-attached'
 import {
   compareFolderWorkspacesForDisplay,
   getRenderableFolderWorkspaces
@@ -79,6 +82,8 @@ export type SidebarRowPlanInputs = {
   defaultHostId: ExecutionHostId
   pinnedDisplayPolicy: PinnedWorktreeDisplayPolicy
   filterRepoIds: readonly string[]
+  /** Workspace lineage; worktrees whose parent is a rendered folder workspace nest beneath it. */
+  workspaceLineageByChildKey?: Readonly<Record<string, WorkspaceLineage>>
 }
 
 /** Plans the sidebar's sections once; `render` emits rows for a collapse state. */
@@ -105,7 +110,8 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
     hostLabelById,
     defaultHostId,
     pinnedDisplayPolicy,
-    filterRepoIds
+    filterRepoIds,
+    workspaceLineageByChildKey = {}
   } = inputs
   const projectIndex = buildProjectGroupingIndex(projectGrouping)
   const repoOf = repoOfWorktree ?? ((worktree: Worktree) => repoMap.get(worktree.repoId))
@@ -119,18 +125,44 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
   }
 
   const projectGroupPaths = getProjectGroupOccurrencePaths(projectGroups)
+  const childrenByParentIdentity = nestLineage
+    ? getSidebarLineageChildren(worktrees, lineageById, worktreeMap, filterRepoIds)
+    : new Map<string, Worktree[]>()
+  const owningSectionOf = (worktree: Worktree) =>
+    getProjectGroupingForRepo(worktree.repoId, repoMap, projectIndex)
+  const projectIdOf = (worktree: Worktree) => worktree.repoId
+  const renderableFolderIds = new Set(
+    renderableFolderWorkspaces.map((pair) => pair.folderWorkspace.id)
+  )
+  let attachedByFolderId = new Map<string, Worktree[]>()
   const occurrencePlan = buildWorktreeOccurrencePlan({
     rows: worktrees,
     identityOf: getWorktreeHostIdentity,
-    childrenByParentIdentity: nestLineage
-      ? getSidebarLineageChildren(worktrees, lineageById, worktreeMap, filterRepoIds)
-      : new Map<string, Worktree[]>(),
+    childrenByParentIdentity,
     isPinned: (worktree) => worktree.isPinned === true,
     duplicatePinned: pinnedDisplayPolicy === 'duplicate-in-groups',
-    owningSectionOf: (worktree) =>
-      getProjectGroupingForRepo(worktree.repoId, repoMap, projectIndex),
-    projectIdOf: (worktree) => worktree.repoId,
-    sectionsOf: ({ pinned, natural, displayRootByIdentity }) => {
+    owningSectionOf,
+    projectIdOf,
+    sectionsOf: ({ pinned, natural: placedNatural, displayRootByIdentity }) => {
+      // Why: a worktree attached to a rendered folder workspace lives inside that
+      // card, whatever lane its own status would pick, so it must not also be a row
+      // of its own. Pinned attached worktrees keep their pinned placement, matching
+      // worktree lineage. A folder that is not rendered (host filter) keeps its
+      // children visible as ordinary rows rather than hiding them.
+      attachedByFolderId = new Map(
+        [
+          ...getAttachedWorktreesByFolderWorkspaceId(placedNatural, workspaceLineageByChildKey)
+        ].filter(([folderId]) => renderableFolderIds.has(folderId))
+      )
+      const attachedIdentities = new Set(
+        [...attachedByFolderId.values()].flat().map(getWorktreeHostIdentity)
+      )
+      const natural =
+        attachedIdentities.size === 0
+          ? placedNatural
+          : placedNatural.filter(
+              (worktree) => !attachedIdentities.has(getWorktreeHostIdentity(worktree))
+            )
       const groups: OrderedGroupEntry[] =
         groupBy === 'none'
           ? [[ALL_GROUP_KEY, { label: '', items: [...natural], repoIds: new Set() }]]
@@ -177,6 +209,24 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
     .filter((section) => section.key !== PINNED_GROUP_KEY)
     .map((section) => [section.key, section.group])
   const naturalWorktrees = orderedGroups.flatMap(([, group]) => group.items)
+  // Attached children get their own occurrence sections so lineage nests inside a folder too.
+  const folderAttached: FolderAttachedRows = {
+    attachedByFolderId,
+    plan: buildWorktreeOccurrencePlan({
+      rows: [...attachedByFolderId.values()].flat(),
+      identityOf: getWorktreeHostIdentity,
+      childrenByParentIdentity,
+      isPinned: () => false,
+      duplicatePinned: true,
+      owningSectionOf,
+      projectIdOf,
+      sectionsOf: () =>
+        [...attachedByFolderId].map(([folderId, items]) => ({
+          key: folderWorkspaceKey(folderId),
+          items
+        }))
+    })
+  }
   const render = (collapsedGroups: Set<string>): Row[] => {
     const result: Row[] = []
     if (groupBy !== 'repo') {
@@ -250,11 +300,19 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
             sectionKey: ALL_GROUP_KEY,
             hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
           })
-          for (const pair of [...renderableFolderWorkspaces].sort((left, right) =>
-            compareFolderWorkspacesForDisplay(left.folderWorkspace, right.folderWorkspace)
-          )) {
-            result.push(buildFolderWorkspaceRow(pair, 0))
-          }
+          appendFolderWorkspaceRows(
+            result,
+            [...renderableFolderWorkspaces].sort((left, right) =>
+              compareFolderWorkspacesForDisplay(left.folderWorkspace, right.folderWorkspace)
+            ),
+            0,
+            {
+              folderAttached,
+              repoOf,
+              collapsedGroups,
+              hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
+            }
+          )
         }
       }
       return result
@@ -275,7 +333,8 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
       pendingByRepo,
       mixedWorktreeHostContextLabels,
       noticeHostContextLabelByRepoId,
-      occurrencePlan
+      occurrencePlan,
+      folderAttached
     }
 
     if (groupBy !== 'repo' || projectGroups.length === 0) {
