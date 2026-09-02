@@ -4,6 +4,8 @@ import type { WorktreeMeta } from '../../shared/worktree/meta-types'
 import { worktreeWorkspaceKey } from '../../shared/workspace-scope'
 import { splitWorktreeId } from '../../shared/worktree/id'
 import type { WorktreeSortOrderUpdate } from '../../shared/worktree/sort-order-update'
+import { folderWorkspaceToWorktree } from '../../shared/folder-workspace-worktree'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host'
 import { stripOrcaProvenanceMetaUpdates } from '../worktree-removal-safety'
 import { isRemovedFolderWorkspaceInstance } from '../folder-workspace-meta-presence'
 import { worktreeRowTarget } from '../persistence/host-qualified-worktree-meta'
@@ -18,7 +20,10 @@ import {
   shouldDropWslMoveProjectUpdate,
   wslMoveProjectRefForWorkspace
 } from '../persistence/moving-wsl-projects/wsl-move-scope-guard'
-import { RuntimeLineageError } from './runtime-worktree-lineage-resolution'
+import {
+  RuntimeLineageError,
+  type ResolvedWorkspaceParent
+} from './runtime-worktree-lineage-resolution'
 import type { ResolvedWorktree } from './runtime-worktree-path-identity'
 
 type Updates = Omit<Partial<WorktreeMeta>, 'pushTarget'> & {
@@ -28,6 +33,7 @@ type Updates = Omit<Partial<WorktreeMeta>, 'pushTarget'> & {
 
 type Ports = {
   resolveWorktree: (selector: string) => Promise<ResolvedWorktree>
+  resolveParent: (selector: string) => Promise<ResolvedWorkspaceParent>
   validateParent: (worktree: ResolvedWorktree, parent: ResolvedWorktree) => void
   invalidateResolved: () => void
   invalidateScan: (repoId: string) => void
@@ -86,46 +92,82 @@ export async function updateRuntimeManagedWorktreeMetadata(args: {
   if (lineage?.noParent === true) {
     args.store.removeWorktreeLineage?.(target)
   } else if (lineage?.parentWorktree) {
-    const parent = await args.ports.resolveWorktree(lineage.parentWorktree)
-    args.ports.validateParent(worktree, parent)
-    nextParentRepoId = parent.repoId
-    if (!worktree.instanceId || !parent.instanceId) {
-      throw new RuntimeLineageError(
-        'LINEAGE_PARENT_CONTEXT_MISSING',
-        'Worktree instance identity was unavailable.'
-      )
+    const parent = await args.ports.resolveParent(lineage.parentWorktree)
+    if (parent.type === 'folder') {
+      // Why: a folder workspace has no repo or project, so the worktree boundary
+      // rules do not apply — but the hosts must match, or the folder view could
+      // never show the row it now claims.
+      const worktreeHostId = executionHostId ?? LOCAL_EXECUTION_HOST_ID
+      if (worktreeHostId !== folderWorkspaceToWorktree(parent.folderWorkspace).hostId) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_CONFLICT',
+          'Parent folder workspace must belong to the same execution host.'
+        )
+      }
+      if (!worktree.instanceId) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_MISSING',
+          'Worktree instance identity was unavailable.'
+        )
+      }
+      if (!args.store.setWorkspaceLineage) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_MISSING',
+          'Workspace lineage storage was unavailable.'
+        )
+      }
+      // A folder parent replaces any worktree parent: workspace lineage is the only edge.
+      args.store.removeWorktreeLineage?.(target)
+      args.store.setWorkspaceLineage({
+        childWorkspaceKey: worktreeWorkspaceKey(worktree.id),
+        childInstanceId: worktree.instanceId,
+        parentWorkspaceKey: parent.workspaceKey,
+        parentInstanceId: parent.instanceId,
+        origin: 'manual',
+        capture: { source: 'manual-action', confidence: 'explicit' },
+        createdAt: Date.now()
+      })
+    } else {
+      args.ports.validateParent(worktree, parent.worktree)
+      nextParentRepoId = parent.worktree.repoId
+      if (!worktree.instanceId || !parent.instanceId) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_MISSING',
+          'Worktree instance identity was unavailable.'
+        )
+      }
+      if (!args.store.setWorktreeLineage) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_MISSING',
+          'Worktree lineage storage was unavailable.'
+        )
+      }
+      const createdAt = Date.now()
+      const recorded = args.store.setWorktreeLineage(target, {
+        worktreeId: worktree.id,
+        worktreeInstanceId: worktree.instanceId,
+        parentWorktreeId: parent.worktree.id,
+        parentWorktreeInstanceId: parent.instanceId,
+        origin: 'manual',
+        capture: { source: 'manual-action', confidence: 'explicit' },
+        createdAt
+      })
+      if (!recorded) {
+        throw new RuntimeLineageError(
+          'LINEAGE_PARENT_CONTEXT_CONFLICT',
+          'A same-id workspace on another host owns this lineage.'
+        )
+      }
+      args.store.setWorkspaceLineage?.({
+        childWorkspaceKey: worktreeWorkspaceKey(worktree.id),
+        childInstanceId: worktree.instanceId,
+        parentWorkspaceKey: parent.workspaceKey,
+        parentInstanceId: parent.instanceId,
+        origin: 'manual',
+        capture: { source: 'manual-action', confidence: 'explicit' },
+        createdAt
+      })
     }
-    if (!args.store.setWorktreeLineage) {
-      throw new RuntimeLineageError(
-        'LINEAGE_PARENT_CONTEXT_MISSING',
-        'Worktree lineage storage was unavailable.'
-      )
-    }
-    const createdAt = Date.now()
-    const recorded = args.store.setWorktreeLineage(target, {
-      worktreeId: worktree.id,
-      worktreeInstanceId: worktree.instanceId,
-      parentWorktreeId: parent.id,
-      parentWorktreeInstanceId: parent.instanceId,
-      origin: 'manual',
-      capture: { source: 'manual-action', confidence: 'explicit' },
-      createdAt
-    })
-    if (!recorded) {
-      throw new RuntimeLineageError(
-        'LINEAGE_PARENT_CONTEXT_CONFLICT',
-        'A same-id workspace on another host owns this lineage.'
-      )
-    }
-    args.store.setWorkspaceLineage?.({
-      childWorkspaceKey: worktreeWorkspaceKey(worktree.id),
-      childInstanceId: worktree.instanceId,
-      parentWorkspaceKey: worktreeWorkspaceKey(parent.id),
-      parentInstanceId: parent.instanceId,
-      origin: 'manual',
-      capture: { source: 'manual-action', confidence: 'explicit' },
-      createdAt
-    })
   }
   const metadataUpdates = stripOrcaProvenanceMetaUpdates(persisted)
   // Recheck removal: an earlier resolution snapshot may still contain this workspace (#22712).

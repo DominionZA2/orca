@@ -59,6 +59,7 @@ function resolved(id: string): ResolvedWorktree {
 function ports() {
   return {
     resolveWorktree: vi.fn(async (selector: string) => resolved(selector.replace(/^id:/, ''))),
+    resolveParent: vi.fn(),
     validateParent: vi.fn(),
     invalidateResolved: vi.fn(),
     invalidateScan: vi.fn(),
