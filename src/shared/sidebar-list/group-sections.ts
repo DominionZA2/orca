@@ -13,13 +13,12 @@ import {
 import type { OrderedGroupEntry } from './worktree-group-entry'
 import type { ProjectGroupingIndex } from '../project-section-grouping'
 import {
-  appendFolderWorkspaceRows,
   appendWorktreeRows,
   buildImportedWorktreesCardRow,
   buildNewExternalWorktreesInboxRow,
-  buildPendingCreationRow,
-  type FolderAttachedRows
+  buildPendingCreationRow
 } from './row-builders'
+import { appendFolderWorkspaceRows } from './folder-workspace-rows'
 import type {
   ImportedWorktreesCardCandidate,
   NewExternalWorktreesInboxCandidate,
@@ -46,8 +45,8 @@ export type SectionAppendContext = {
   mixedWorktreeHostContextLabels: Map<string, string> | undefined
   noticeHostContextLabelByRepoId: Map<string, NoticeHostContext> | undefined
   occurrencePlan: WorktreeOccurrencePlan<Worktree>
-  /** Worktrees nested beneath each folder workspace row. */
-  folderAttached: FolderAttachedRows
+  /** Worktrees nested beneath each folder workspace row, keyed by folder id. */
+  attachedByFolderId: ReadonlyMap<string, readonly Worktree[]>
 }
 
 export function appendOrderedGroups(
@@ -189,12 +188,7 @@ export function appendOrderedGroups(
         hostContextLabelByRepoId,
         hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
       })
-      appendFolderWorkspaceRows(result, folderPairs, projectGroupDepth, {
-        folderAttached: ctx.folderAttached,
-        repoOf,
-        collapsedGroups,
-        hostContextLabelByWorktreeIdentity: mixedWorktreeHostContextLabels
-      })
+      appendFolderWorkspaceRows(ctx, folderPairs, projectGroupDepth)
     }
   }
 }

@@ -16,7 +16,7 @@ import {
   createRecentRankLookup,
   withRepoSectionDisplayLabels
 } from '../project-section-order'
-import { appendFolderWorkspaceRows } from './row-builders'
+import { appendFolderWorkspaceRows } from './folder-workspace-rows'
 
 export function appendProjectGroupSections(
   ctx: SectionAppendContext,
@@ -116,15 +116,9 @@ export function appendProjectGroupSections(
     })
     if (!collapsedGroups.has(key)) {
       appendFolderWorkspaceRows(
-        result,
+        ctx,
         folderWorkspacesByProjectGroupId.get(projectGroup.id) ?? [],
-        depth + 1,
-        {
-          folderAttached: ctx.folderAttached,
-          repoOf: ctx.repoOf,
-          collapsedGroups,
-          hostContextLabelByWorktreeIdentity: ctx.mixedWorktreeHostContextLabels
-        }
+        depth + 1
       )
       appendOrderedGroups(ctx, withRepoSectionDisplayLabels(repoEntries), depth + 1)
       for (const childGroup of childGroups) {
