@@ -1,6 +1,7 @@
 import type { WorkspaceLineage } from '../worktree/lineage-types'
 import type { Worktree } from '../worktree/types'
 import { parseWorkspaceKey, worktreeWorkspaceKey } from '../workspace-scope'
+import { getWorktreeHostIdentity } from '../worktree/host-qualified-identity'
 
 /**
  * Worktrees attached to a folder workspace by workspace lineage, keyed by folder
@@ -15,14 +16,25 @@ export function getAttachedWorktreesByFolderWorkspaceId(
   if (Object.keys(workspaceLineageByChildKey).length === 0) {
     return attached
   }
-  const worktreeById = new Map(worktrees.map((worktree) => [worktree.id, worktree]))
+  // Why: a worktree id is `repoId::path` with no host component, so two hosts can
+  // publish the same id. Count the distinct host-qualified rows behind each id to
+  // tell a genuine cross-host collision from the same row listed twice.
+  const hostIdentitiesByWorktreeId = new Map<string, Set<string>>()
+  for (const worktree of worktrees) {
+    const identities = hostIdentitiesByWorktreeId.get(worktree.id) ?? new Set<string>()
+    identities.add(getWorktreeHostIdentity(worktree))
+    hostIdentitiesByWorktreeId.set(worktree.id, identities)
+  }
   for (const worktree of worktrees) {
     const lineage = workspaceLineageByChildKey[worktreeWorkspaceKey(worktree.id)]
     if (!lineage) {
       continue
     }
     const parentScope = parseWorkspaceKey(lineage.parentWorkspaceKey)
-    if (parentScope?.type !== 'folder' || !getLineageChildWorktree(lineage, worktreeById)) {
+    if (
+      parentScope?.type !== 'folder' ||
+      !isLineageChildWorktree(lineage, worktree, hostIdentitiesByWorktreeId)
+    ) {
       continue
     }
     const children = attached.get(parentScope.folderWorkspaceId) ?? []
@@ -32,21 +44,19 @@ export function getAttachedWorktreesByFolderWorkspaceId(
   return attached
 }
 
-/** Mirrors the right sidebar's attached-worktree check: a live, matching-instance child. */
-function getLineageChildWorktree(
+/** True only when this worktree is unambiguously the worktree the record was written for. */
+function isLineageChildWorktree(
   lineage: WorkspaceLineage,
-  worktreeById: Map<string, Worktree>
-): Worktree | null {
-  const childScope = parseWorkspaceKey(lineage.childWorkspaceKey)
-  if (childScope?.type !== 'worktree') {
-    return null
+  worktree: Worktree,
+  hostIdentitiesByWorktreeId: Map<string, Set<string>>
+): boolean {
+  if (worktree.isArchived) {
+    return false
   }
-  const worktree = worktreeById.get(childScope.worktreeId)
-  if (!worktree || worktree.isArchived) {
-    return null
+  if (lineage.childInstanceId) {
+    return lineage.childInstanceId === worktree.instanceId
   }
-  if (lineage.childInstanceId && lineage.childInstanceId !== worktree.instanceId) {
-    return null
-  }
-  return worktree
+  // Why: with no instance id on the record, nothing separates two hosts' rows
+  // sharing this id, so nesting either one could claim the wrong workspace.
+  return (hostIdentitiesByWorktreeId.get(worktree.id)?.size ?? 0) <= 1
 }
