@@ -563,4 +563,22 @@ describe('orca help', () => {
     expect(callMock).not.toHaveBeenCalled()
     logSpy.mockRestore()
   })
+
+  it('offers a folder parent for worktree set while --worktree stays git-only', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+    await main(['worktree', 'set', '--help'], '/tmp/repo')
+
+    // Why: `worktree set` accepts a folder workspace as --parent-worktree, but
+    // --worktree itself still names a git worktree only.
+    const setHelpLines = String(logSpy.mock.calls[0][0]).split('\n')
+    expect(setHelpLines.find((line) => line.trim().startsWith('--parent-worktree'))).toContain(
+      'folder:<id>'
+    )
+    expect(setHelpLines.find((line) => line.trim().startsWith('--worktree'))).not.toContain(
+      'folder:<id>'
+    )
+    expect(callMock).not.toHaveBeenCalled()
+    logSpy.mockRestore()
+  })
 })
