@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { app, powerMonitor } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../shared/release-channel'
@@ -36,21 +38,40 @@ export type UpdaterSetupOptions = {
   onBeforeQuitFailure?: PreQuitCleanupFailureMode
 }
 
+function isManagedSelfbuild(): boolean {
+  return (
+    process.env.ORCA_SELFBUILT_MANAGED === '1' ||
+    Boolean(
+      process.resourcesPath && existsSync(join(process.resourcesPath, 'selfbuilt-managed.json'))
+    )
+  )
+}
+
 export class UpdaterSetup extends UpdaterDownloadInstall {
   checkForUpdates(): void {
-    this.checkForUpdatesInBackground()
+    if (!isManagedSelfbuild()) {
+      this.checkForUpdatesInBackground()
+    }
   }
 
   checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
+    if (isManagedSelfbuild()) {
+      this.sendErrorStatus('Updates are managed by the Orca self-built updater.', true)
+      return
+    }
     super.checkForUpdatesFromMenu(options)
   }
 
   downloadUpdate(): void {
-    super.downloadUpdate()
+    if (!isManagedSelfbuild()) {
+      super.downloadUpdate()
+    }
   }
 
   quitAndInstall(): void {
-    super.quitAndInstall()
+    if (!isManagedSelfbuild()) {
+      super.quitAndInstall()
+    }
   }
 
   isQuittingForUpdate(): boolean {
@@ -136,7 +157,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       this.sendErrorStatus(`The server update did not complete: ${serveHandoffFailure}`, true)
     }
 
-    if (!app.isPackaged) {
+    // Self-built releases keep Authenticode config but delegate updates to their local builder.
+    if (!app.isPackaged || isManagedSelfbuild()) {
       return
     }
 
