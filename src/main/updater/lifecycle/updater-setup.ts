@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { app, powerMonitor } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
@@ -40,20 +42,40 @@ export type UpdaterSetupOptions = {
   onBeforeQuitFailure?: PreQuitCleanupFailureMode
 }
 
+function isManagedSelfbuild(): boolean {
+  return (
+    process.env.ORCA_SELFBUILT_MANAGED === '1' ||
+    Boolean(
+      process.resourcesPath && existsSync(join(process.resourcesPath, 'selfbuilt-managed.json'))
+    )
+  )
+}
+
 export class UpdaterSetup extends UpdaterDownloadInstall {
   checkForUpdates(): void {
-    this.checkForUpdatesInBackground()
+    if (!isManagedSelfbuild()) {
+      this.checkForUpdatesInBackground()
+    }
   }
 
   checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
+    if (isManagedSelfbuild()) {
+      this.sendErrorStatus('Updates are managed by the Orca self-built updater.', true)
+      return
+    }
     super.checkForUpdatesFromMenu(options)
   }
 
   downloadUpdate(automatic = false): void {
-    super.downloadUpdate(automatic)
+    if (!isManagedSelfbuild()) {
+      super.downloadUpdate(automatic)
+    }
   }
 
   applyAutomaticUpdatesSetting(): void {
+    if (isManagedSelfbuild()) {
+      return
+    }
     if (this.currentStatus.state === 'downloaded' && !this.currentStatus.installing) {
       this.publishDownloadStatus(this.currentStatus)
     } else {
@@ -62,7 +84,9 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   }
 
   quitAndInstall(automatic = false): void {
-    super.quitAndInstall(automatic)
+    if (!isManagedSelfbuild()) {
+      super.quitAndInstall(automatic)
+    }
   }
 
   isQuittingForUpdate(): boolean {
@@ -150,7 +174,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       this.sendErrorStatus(`The server update did not complete: ${serveHandoffFailure}`, true)
     }
 
-    if (!app.isPackaged) {
+    // Self-built releases keep Authenticode config but delegate updates to their local builder.
+    if (!app.isPackaged || isManagedSelfbuild()) {
       return
     }
 
