@@ -1,4 +1,8 @@
 import '../../shared/remote-runtime/host-store/environment-store-worker-test-fixture'
+import { registerPosixRecoveryShellFixture } from '../orchestration-recovery-shell-fixture'
+
+registerPosixRecoveryShellFixture()
+
 import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:net'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,6 +16,12 @@ import { RuntimeClient } from './client'
 import { RuntimeClientError, RuntimeRpcFailureError } from './connection/types'
 
 const servers = new Set<Server>()
+
+function testEndpoint(userDataPath: string): string {
+  return process.platform === 'win32'
+    ? `\\\\.\\pipe\\orca-recovery-test-${process.pid}-${randomUUID()}`
+    : join(userDataPath, 'runtime.sock')
+}
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -61,10 +71,7 @@ describe('RuntimeClient orchestration recovery identity', () => {
   it('blocks retry when a downgraded runtime loses the prompt reply', async () => {
     const userDataPath = mkdtempSync(join(tmpdir(), 'orca-runtime-lost-prompt-reply-'))
     onTestFinished(() => rmSync(userDataPath, { recursive: true, force: true }))
-    const endpoint =
-      process.platform === 'win32'
-        ? `\\\\.\\pipe\\orca-runtime-lost-prompt-reply-${randomUUID()}`
-        : join(userDataPath, 'runtime.sock')
+    const endpoint = testEndpoint(userDataPath)
     let receivedRequest: Record<string, unknown> | undefined
     const server = createServer((socket) => {
       socket.once('data', (data) => {
