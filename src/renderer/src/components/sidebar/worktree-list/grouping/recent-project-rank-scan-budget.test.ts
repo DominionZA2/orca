@@ -80,7 +80,8 @@ describe('recent project rank scan budget', () => {
       pendingByRepo: new Map(),
       mixedWorktreeHostContextLabels: undefined,
       noticeHostContextLabelByRepoId: undefined,
-      occurrencePlan: { bySection: new Map(), preferredByIdentity: new Map() }
+      occurrencePlan: { bySection: new Map(), preferredByIdentity: new Map() },
+      attachedByFolderId: new Map()
     }
     appendProjectGroupSections(ctx, {
       orderedGroups: grouped,

@@ -65,6 +65,7 @@ function sections(
   return renderHook(() =>
     useSidebarSectionRows({
       groupBy,
+      workspaceLineageByChildKey: {},
       projectOrderBy: 'manual',
       pinnedDisplayPolicy: 'single-location',
       defaultHostId: 'local',
