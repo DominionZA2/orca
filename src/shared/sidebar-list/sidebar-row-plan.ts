@@ -135,6 +135,7 @@ export function planSidebarRows(inputs: SidebarRowPlanInputs) {
     sectionsOf: ({ pinned, natural: placedNatural, displayRootByIdentity }) => {
       const attached = planFolderAttached(
         placedNatural,
+        pinned,
         renderableFolderWorkspaces,
         workspaceLineageByChildKey
       )

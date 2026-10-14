@@ -39,12 +39,13 @@ export function buildFolderWorkspaceRow(
  * occurrence section per folder (keyed by `folderWorkspaceKey(id)`) so lineage nests inside it too.
  *
  * Why: an attached worktree lives inside its folder's card, whatever lane its own status would
- * pick, so it must not also be a row of its own. Pinned attached worktrees keep their pinned
- * placement, matching worktree lineage. A folder that is not rendered (host filter) keeps its
- * children visible as ordinary rows rather than hiding them.
+ * pick, so it must not also be a row of its own. A pinned attached worktree stays only in the
+ * pinned section, even when pinned rows are duplicated into groups. A folder that is not rendered
+ * (host filter) keeps its children visible as ordinary rows rather than hiding them.
  */
 export function planFolderAttached(
   placedNatural: readonly Worktree[],
+  pinned: readonly Worktree[],
   folderWorkspaces: readonly RenderableFolderWorkspace[],
   workspaceLineageByChildKey: Readonly<Record<string, WorkspaceLineage>>
 ): {
@@ -53,13 +54,18 @@ export function planFolderAttached(
   sections: { key: string; group: WorktreeGroupEntry; items: readonly Worktree[] }[]
 } {
   const renderableFolderIds = new Set(folderWorkspaces.map((pair) => pair.folderWorkspace.id))
-  const attachedByFolderId = new Map(
-    [...getAttachedWorktreesByFolderWorkspaceId(placedNatural, workspaceLineageByChildKey)].filter(
-      ([folderId]) => renderableFolderIds.has(folderId)
-    )
-  )
+  const allAttachedByFolderId = [
+    ...getAttachedWorktreesByFolderWorkspaceId(placedNatural, workspaceLineageByChildKey)
+  ].filter(([folderId]) => renderableFolderIds.has(folderId))
   const attachedIdentities = new Set(
-    [...attachedByFolderId.values()].flat().map(getWorktreeHostIdentity)
+    allAttachedByFolderId.flatMap(([, children]) => children).map(getWorktreeHostIdentity)
+  )
+  const pinnedIdentities = new Set(pinned.map(getWorktreeHostIdentity))
+  const attachedByFolderId = new Map(
+    allAttachedByFolderId.map(([folderId, children]) => [
+      folderId,
+      children.filter((child) => !pinnedIdentities.has(getWorktreeHostIdentity(child)))
+    ])
   )
   return {
     natural: placedNatural.filter(
