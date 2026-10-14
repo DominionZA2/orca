@@ -1,11 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ExecutionHostId } from '../../shared/execution-host'
 import type { Store } from '../persistence'
-import { createStore, makeRepo, makeWorktreeLineage, testState } from '../persistence/persistence-test-harness'
+import {
+  createStore,
+  makeRepo,
+  makeWorktreeLineage,
+  readPersistedStateJson,
+  testState,
+  writePersistedStateJson
+} from '../persistence/persistence-test-harness'
 import { folderWorkspaceKey, worktreeWorkspaceKey } from '../../shared/workspace-scope'
+import {
+  hostWorktreeTarget,
+  type HostWorktreeTarget
+} from '../../shared/worktree/host-qualified-identity'
 import { updateRuntimeManagedWorktreeMetadata } from './runtime-managed-worktree-metadata'
 import { RuntimeWorktreeLineageController } from './runtime-worktree-lineage-controller'
 import type { ResolvedWorktree } from './runtime-worktree-path-identity'
@@ -41,7 +52,10 @@ function child(store: Store, hostId: ExecutionHostId = 'local'): ResolvedWorktre
   const repo = makeRepo({ path: join(root, 'repo') })
   store.addRepo(repo)
   const id = `${repo.id}::${join(repo.path, 'child')}`
-  store.setWorktreeMetaForHost(id, hostId, { instanceId: 'child-instance', comment: 'unchanged' })
+  store.setWorktreeMeta(hostWorktreeTarget({ id, hostId }), {
+    instanceId: 'child-instance',
+    comment: 'unchanged'
+  })
   return {
     id,
     repoId: repo.id,
@@ -51,12 +65,15 @@ function child(store: Store, hostId: ExecutionHostId = 'local'): ResolvedWorktre
   } as ResolvedWorktree
 }
 
+function childTarget(worktree: ResolvedWorktree): HostWorktreeTarget {
+  return hostWorktreeTarget({ id: worktree.id, hostId: worktree.hostId ?? 'local' })
+}
+
 function metadataRuntime(store: Store, worktree: ResolvedWorktree) {
   // Store lookup/persistence are real; transport, Git discovery and UI notifications are outside this fixture.
   const resolveWorktree = vi.fn(async () => worktree)
   const lineage = new RuntimeWorktreeLineageController({
     getStore: () => store,
-    getCachedWorktrees: () => [worktree],
     getDb: () => null,
     resolveWorktree,
     listResolvedWorktrees: async () => [worktree],
@@ -102,7 +119,10 @@ describe('folder attachment through the runtime store', () => {
       const store = openStore('owner')
       const folder = createFolder(store, 'Owner', hostId === 'ssh:build-box' ? 'build-box' : null)
       const worktree = child(store, hostId)
-      store.setWorktreeLineage(worktree.id, makeWorktreeLineage({ worktreeId: worktree.id }))
+      store.setWorktreeLineage(
+        childTarget(worktree),
+        makeWorktreeLineage({ worktreeId: worktree.id })
+      )
       expect(folder).not.toHaveProperty('executionHostId')
       store.flush()
       store.freezeWrites()
@@ -138,10 +158,11 @@ describe('folder attachment through the runtime store', () => {
     const worktree = child(store, 'runtime:env-a')
     store.flush()
     store.freezeWrites()
+    // Why: the store persists to the profile-state database next to orca-data.json; edit the saved state there.
     const file = join(root, 'owner', 'orca-data.json')
-    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    const saved = JSON.parse(readPersistedStateJson(file))
     saved.folderWorkspaces[0].executionHostId = 'runtime:env-b'
-    writeFileSync(file, JSON.stringify(saved))
+    writePersistedStateJson(file, JSON.stringify(saved))
 
     const restored = openStore('owner')
     expect(restored.getFolderWorkspaces()[0]).not.toHaveProperty('executionHostId')
@@ -155,7 +176,7 @@ describe('folder attachment through the runtime store', () => {
     const owner = openStore('owner')
     const worktree = child(owner, 'runtime:env-a')
     const previous = makeWorktreeLineage({ worktreeId: worktree.id })
-    owner.setWorktreeLineage(worktree.id, previous)
+    owner.setWorktreeLineage(childTarget(worktree), previous)
     const other = openStore('other')
     const foreignFolder = createFolder(other, 'Other runtime')
     const otherReads = vi.spyOn(other, 'getFolderWorkspaces')
@@ -177,10 +198,9 @@ describe('folder attachment through the runtime store', () => {
     const folder = createFolder(owner, 'Owner folder')
     const worktree = child(owner, 'runtime:env-a')
     owner.flush()
-    mkdirSync(join(root, 'other'), { recursive: true })
-    writeFileSync(
+    writePersistedStateJson(
       join(root, 'other', 'orca-data.json'),
-      readFileSync(join(root, 'owner', 'orca-data.json'))
+      readPersistedStateJson(join(root, 'owner', 'orca-data.json'))
     )
     const other = openStore('other')
     other.updateFolderWorkspace(folder.id, { name: 'Other folder' })
@@ -202,7 +222,7 @@ describe('folder attachment through the runtime store', () => {
     const folder = createFolder(store, 'SSH folder', 'build-box')
     const worktree = child(store, 'runtime:env-a')
     const previous = makeWorktreeLineage({ worktreeId: worktree.id })
-    store.setWorktreeLineage(worktree.id, previous)
+    store.setWorktreeLineage(childTarget(worktree), previous)
     const before = structuredClone(store.getWorktreeMeta(worktree.id))
     expect(before).toMatchObject({ comment: 'unchanged' })
 
