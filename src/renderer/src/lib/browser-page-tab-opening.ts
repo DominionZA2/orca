@@ -11,6 +11,8 @@ export function openUrlInTabBesideBrowserPage(args: {
   url: string
   activate: boolean
   placement?: BrowserLinkPlacement
+  /** `null` opens a local tab even when the workspace belongs to a paired runtime. */
+  browserRuntimeEnvironmentId?: null
 }): string | null {
   const { sourcePageId, worktreeId, url, activate, placement } = args
   const store = useAppStore.getState()
@@ -25,6 +27,7 @@ export function openUrlInTabBesideBrowserPage(args: {
     title: redactKagiSessionToken(url),
     activate,
     ...placement,
+    ...(args.browserRuntimeEnvironmentId === null ? { browserRuntimeEnvironmentId: null } : {}),
     ...(sourceUnifiedTab ? { afterTabId: sourceUnifiedTab.id } : {}),
     ...(sourceUnifiedTab?.executionHostId
       ? { executionHostId: sourceUnifiedTab.executionHostId }

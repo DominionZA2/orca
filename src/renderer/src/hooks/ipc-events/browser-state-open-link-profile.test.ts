@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { createBrowserTabMock, dispatchEventMock, storeState } = vi.hoisted(() => ({
-  createBrowserTabMock: vi.fn(),
-  dispatchEventMock: vi.fn(),
-  storeState: {
-    value: {} as Record<string, unknown>
-  }
-}))
+const { createBrowserTabMock, dispatchEventMock, runtimeEnvironment, storeState } = vi.hoisted(
+  () => ({
+    createBrowserTabMock: vi.fn(),
+    dispatchEventMock: vi.fn(),
+    runtimeEnvironment: { id: null as string | null },
+    storeState: {
+      value: {} as Record<string, unknown>
+    }
+  })
+)
 
 vi.mock('../../store', () => ({
   useAppStore: { getState: () => storeState.value }
 }))
 vi.mock('@/lib/worktree-runtime-owner', () => ({
-  runtimeEnvironmentIdOrLocalUnlessTwin: () => null
+  runtimeEnvironmentIdOrLocalUnlessTwin: () => runtimeEnvironment.id
 }))
 vi.mock('@/components/browser-pane/describe-page/live-browser-url-registry', () => ({
   rememberLiveBrowserUrl: vi.fn()
@@ -67,6 +70,7 @@ describe('link-opened Orca tabs', () => {
     createBrowserTabMock.mockReset()
     dispatchEventMock.mockReset()
     createBrowserTabMock.mockReturnValue({ id: 'new-tab', activePageId: 'new-page' })
+    runtimeEnvironment.id = null
   })
 
   it('inherits the opener tab session so an isolated profile cannot leak into the default one', () => {
@@ -222,4 +226,26 @@ describe('link-opened Orca tabs', () => {
       }
     }
   )
+
+  it('opens links from a runtime-owned workspace as a local tab instead of dropping them', () => {
+    runtimeEnvironment.id = 'env-1'
+    storeState.value = {
+      browserPagesByWorkspace: {
+        'workspace-1': [{ id: 'page-1', workspaceId: 'workspace-1', worktreeId: 'worktree-1' }]
+      },
+      browserTabsByWorktree: {},
+      createBrowserTab: createBrowserTabMock
+    }
+
+    captureOpenLinkHandler()({
+      browserPageId: 'page-1',
+      url: 'https://jira.example.com/browse/A-1'
+    })
+
+    expect(createBrowserTabMock).toHaveBeenCalledWith(
+      'worktree-1',
+      'https://jira.example.com/browse/A-1',
+      expect.objectContaining({ activate: true, browserRuntimeEnvironmentId: null })
+    )
+  })
 })
