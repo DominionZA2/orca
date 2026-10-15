@@ -5,6 +5,7 @@ import {
 import { rememberLiveBrowserUrl } from '@/components/browser-pane/describe-page/live-browser-url-registry'
 import { findVisibleBrowserLinkTarget } from '@/lib/browser/navigation/visible-browser-link-target'
 import { openUrlInTabBesideBrowserPage } from '@/lib/browser/palette/browser-page-tab-opening'
+import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import {
   isClientHostedBrowserSourcePage,
   openClientHostedUrlBesideBrowserPage
@@ -237,13 +238,19 @@ export function registerBrowserStateIpcBridge(
         })
         return
       }
+      // Why: main only routes links from local guests, so the opener is a local page even in a
+      // runtime-owned workspace; open the link as a local tab, as the New Browser Tab action does.
+      const runtimeOwned = Boolean(
+        runtimeEnvironmentIdOrLocalUnlessTwin(store, sourcePage.worktreeId)
+      )
       const placement = findVisibleBrowserLinkTarget(store, sourcePage.worktreeId)
       const openedPageId = openUrlInTabBesideBrowserPage({
         sourcePageId: browserPageId,
         worktreeId: sourcePage.worktreeId,
         url,
         activate: activate ?? true,
-        placement
+        placement,
+        ...(runtimeOwned ? { browserRuntimeEnvironmentId: null } : {})
       })
       if (openedPageId) {
         markBrowserPageOpenedByPage(openedPageId)
