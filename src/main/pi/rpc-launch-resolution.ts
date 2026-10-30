@@ -27,7 +27,6 @@ import {
 import type { StructuredAgentLaunchPartResolver } from '../runtime/structured-agent-launch-composition'
 import { isWindowsProcessStartTimeAvailable } from '../windows/windows-process-table'
 import { sessionIdFromFileName } from '../ai-vault/session-scanner-accumulator'
-import { resolveAgentSessionOptionLaunch } from '../../shared/agent-session-option-launch'
 import {
   PI_RPC_SESSION_ENV_TO_DELETE,
   withoutPiCallerEnv,
@@ -205,14 +204,11 @@ export function piRpcLaunchPart(
     if (launchVersion.status === 'tooOld') {
       throw AgentCliInstallationError.tooOld('pi', launchVersion)
     }
-    // A new conversation starts on the seeded pick; a resumed or forked one keeps its own.
-    const extraArgs = sessionFile || forkFile ? [] : piRpcSeededLaunchArgs(record.options)
     return {
       launch: {
         command,
         prefixArgs,
         fullAccess: deps.resolveFullAccess?.() ?? true,
-        ...(extraArgs.length > 0 ? { extraArgs } : {}),
         previous,
         ...(sessionFile || forkFile
           ? { lineage: piConversationFiles(record.providerHandleChain) }
@@ -225,19 +221,6 @@ export function piRpcLaunchPart(
       inheritedEnvToDelete: PI_RPC_SESSION_ENV_TO_DELETE
     }
   }
-}
-
-/** The terminal launch's `--model`/`--thinking` argv for a seeded model and effort. */
-export function piRpcSeededLaunchArgs(
-  options: Readonly<Record<string, string>> | undefined
-): string[] {
-  const { model, effort } = options ?? {}
-  return resolveAgentSessionOptionLaunch(
-    'pi',
-    { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
-    [],
-    false
-  ).args
 }
 
 /** Follow resumes and directory forks to the original session; forks preserve entry IDs. */

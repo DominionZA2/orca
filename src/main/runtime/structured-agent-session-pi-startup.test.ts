@@ -545,3 +545,22 @@ it('displays native gapped support and dispatches raw medium for seed and existi
     stateInputs(h.script).filter(({ command }) => command === 'set_thinking_level')
   ).toHaveLength(1)
 })
+
+it('applies a seeded chat worker model and thinking level once, before its opening prompt', async () => {
+  const models = await readPiRpcModelOptions({ request: async () => ({ models: [gpt5] }) })
+  const h = await setup({
+    create: true,
+    seed: { model: 'openai-codex/gpt-6.1-sol', effort: 'medium' },
+    catalog: models,
+    native: { model: gpt5 },
+    firstMessage: 'worker task'
+  })
+  await vi.waitFor(() => expect(h.script.spawns()).toBe(1))
+  h.script.releaseHandshake()
+  await vi.waitFor(() => expect(h.script.prompts()).toEqual(['worker task']))
+  expect(stateInputs(h.script)).toMatchObject([
+    { command: 'set_model', params: { provider: 'openai-codex', modelId: 'gpt-6.1-sol' } },
+    { command: 'set_thinking_level', params: { level: 'medium' } },
+    { command: 'prompt', params: { message: 'worker task' } }
+  ])
+})
