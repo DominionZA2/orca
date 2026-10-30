@@ -1,4 +1,5 @@
 import type { AutomationsChangedPayload } from '../../../../shared/runtime-client-events'
+import { getWorkerTerminalAutoReleaseScheduler } from '../../orchestration/worker-terminal-auto-release-scheduler'
 import type { ResolvedWorktree } from '../../runtime-worktree-path-identity'
 import { OrcaRuntimeWithPtyForegroundProcessReads } from '../../client/runtime-client-state'
 import type {
@@ -27,6 +28,8 @@ import type { LegacyWorkerTerminalRecoveryPlan } from '../../orchestration/orche
 import type { LegacyWorkerTerminalRecoveryResult } from '../../runtime-legacy-worker-terminal-recovery-types'
 import { makePaneKey } from '../../../../shared/stable-pane-id'
 import { worktreeIdsEqual } from '../../../../shared/worktree/id'
+import type { RuntimeCapability } from '../../../../shared/protocol-version'
+import { ORCHESTRATION_WORKER_CHAT_TOUCH_CLIENT_CAPABILITY } from '../../../../shared/orchestration-runtime-capabilities'
 
 export abstract class OrcaRuntimeWithAutomationOperations extends OrcaRuntimeWithPtyForegroundProcessReads {
   abstract notifyAutomationsChanged(payload?: AutomationsChangedPayload): void
@@ -155,6 +158,9 @@ export abstract class OrcaRuntimeWithAutomationOperations extends OrcaRuntimeWit
       this.bindMailHandBack(this._orchestrationDb)
       this.ensureOrchestrationFederationRelay()
       this.scheduleRestoredMessageRepoints()
+      this.bindWorkerTerminalAutoRelease(this._orchestrationDb)
+      // Recover deadlines armed before a restart.
+      getWorkerTerminalAutoReleaseScheduler(this).rearm()
     }
     return this._orchestrationDb
   }
@@ -177,6 +183,29 @@ export abstract class OrcaRuntimeWithAutomationOperations extends OrcaRuntimeWit
     this.bindMailHandBack(db)
     this.ensureOrchestrationFederationRelay()
     this.scheduleRestoredMessageRepoints()
+    this.bindWorkerTerminalAutoRelease(db)
+  }
+
+  private connectedClientCapabilities: () => readonly (readonly RuntimeCapability[])[] = () => []
+
+  /** Paired sockets' capabilities; the same-build desktop window is never among them. */
+  bindConnectedClientCapabilities(read: () => readonly (readonly RuntimeCapability[])[]): void {
+    this.connectedClientCapabilities = read
+  }
+
+  private bindWorkerTerminalAutoRelease(db: OrchestrationDb): void {
+    db.workerTerminalAutoReleaseListener = () => {
+      if (this._orchestrationDb === db) {
+        getWorkerTerminalAutoReleaseScheduler(this).rearm()
+      }
+    }
+    // A client that cannot report touches might be showing the chat, so its closing must wait for a manual release.
+    db.chatWorkerAutoReleaseArmable = () =>
+      this.connectedClientCapabilities().every((capabilities) =>
+        capabilities.includes(ORCHESTRATION_WORKER_CHAT_TOUCH_CLIENT_CAPABILITY)
+      )
+    db.workerAutoReleaseEnabled = () =>
+      this.store?.getSettings?.()?.orchestrationWorkerAutoReleaseEnabled !== false
   }
 
   private bindMailHandBack(db: OrchestrationDb): void {

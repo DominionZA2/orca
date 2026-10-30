@@ -48,6 +48,7 @@ export type StructuredAgentSessionMutationContext = {
   startFlights: Pick<StructuredAgentSessionStartFlights, 'get'>
   startupAttempts: Pick<StructuredAgentSessionStartupAttempts, 'readiness'>
   deliveryOrder: StructuredAgentSessionDeliveryOrder
+  trackProviderOperation?: <T>(operation: Promise<T>) => Promise<T>
   /** Join without starting a child, inside existing serialization. */
   joinChildClose: (sessionId: string) => Promise<AgentSessionMutationSessionPreparation>
   wakeDelivery: (sessionId: string) => void
@@ -100,4 +101,16 @@ export function runStructuredAgentSessionMutation<TValue>(
     wakeDelivery: (sessionId) => context.wakeDelivery(sessionId),
     now: () => context.now()
   })
+}
+
+/** Call in-lane: a person's accepted send must take its worker over before a close queued behind it admits. */
+export function noteAcceptedUserSend<TValue>(
+  context: StructuredAgentSessionMutationContext,
+  params: { envelope: AgentSessionMutationEnvelope; userSend?: true },
+  result: AgentSessionMutationResult<TValue>
+): AgentSessionMutationResult<TValue> {
+  if (result.ok && params.userSend) {
+    context.deps.onUserSendAccepted?.(params.envelope.sessionId)
+  }
+  return result
 }

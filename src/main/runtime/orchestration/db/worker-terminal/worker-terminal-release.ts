@@ -68,7 +68,10 @@ export function requestWorkerTerminalRelease(
       this.db.exec('COMMIT')
       return { disposition: 'retained', resource, reason: decision.reason }
     }
-    if (resource.release_state === 'retained' && resource.retained_reason === 'user_requested') {
+    if (
+      resource.release_state === 'retained' &&
+      (resource.retained_reason === 'user_requested' || resource.retained_reason === 'user_seen')
+    ) {
       this.db.prepare('DELETE FROM worker_terminal_archives WHERE dispatch_id = ?').run(dispatchId)
     }
     this.db
@@ -78,7 +81,7 @@ export function requestWorkerTerminalRelease(
                WHEN release_state = 'releasing' THEN 'releasing'
                ELSE 'requested'
              END,
-             retained_reason = NULL,
+             retained_reason = NULL, auto_release_at = NULL,
              release_requested_at = COALESCE(release_requested_at, datetime('now')),
              release_error = NULL, updated_at = datetime('now')
          WHERE id = ? AND ${WORKER_TERMINAL_RELEASABLE_ROW_SQL}`
