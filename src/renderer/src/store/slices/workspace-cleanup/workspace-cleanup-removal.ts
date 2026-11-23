@@ -1,3 +1,4 @@
+import { SUBMODULE_REMOVAL_REFUSAL } from '../../../../../shared/worktree/removal/removal'
 import type { AppState } from '../../types'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 
@@ -123,24 +124,40 @@ export async function removeWorkspaceCleanupCandidates(
   for (const { target, candidate, sameIdSurvivingHostId, ignoreWorkspaceCleanupScanSurvivors } of [
     ...targetsToRemove
   ].sort((a, b) => b.candidate.path.length - a.candidate.path.length)) {
-    const result = await get().removeWorktree(
-      { id: candidate.worktreeId, executionHostId: target.executionHostId },
-      shouldForceWorkspaceCleanupRemoval(candidate),
-      // Why: cleanup reports outcomes in its own summary toasts; per-row
-      // preserved-branch warnings would stack one toast per removed row.
-      {
-        suppressPreservedBranchToast: true,
-        assertBeforeDispatch: () =>
-          assertWorkspaceCleanupAgentStopApproved(get(), candidate, target.approvedCandidate),
-        ...(sameIdSurvivingHostId ? { sameIdSurvivingHostId } : {}),
-        ...(ignoreWorkspaceCleanupScanSurvivors
-          ? { ignoreWorkspaceCleanupScanSurvivors: true }
-          : {}),
-        ...(options?.snapshotPruneBatchId
-          ? { snapshotPruneBatchId: options.snapshotPruneBatchId }
-          : {})
+    const remove = (force: boolean) =>
+      get().removeWorktree(
+        { id: candidate.worktreeId, executionHostId: target.executionHostId },
+        force,
+        // Why: cleanup reports outcomes in its own summary toasts; per-row
+        // preserved-branch warnings would stack one toast per removed row.
+        {
+          suppressPreservedBranchToast: true,
+          assertBeforeDispatch: () =>
+            assertWorkspaceCleanupAgentStopApproved(get(), candidate, target.approvedCandidate),
+          ...(sameIdSurvivingHostId ? { sameIdSurvivingHostId } : {}),
+          ...(ignoreWorkspaceCleanupScanSurvivors
+            ? { ignoreWorkspaceCleanupScanSurvivors: true }
+            : {}),
+          ...(options?.snapshotPruneBatchId
+            ? { snapshotPruneBatchId: options.snapshotPruneBatchId }
+            : {})
+        }
+      )
+    const force = shouldForceWorkspaceCleanupRemoval(candidate)
+    let result = await remove(force)
+    // A confirmed batch covers submodule files too, but never unlock a checkout or waive teardown checks.
+    if (!result.ok && !force && target.approvedCandidate) {
+      const prefix = `Failed to delete worktree at ${candidate.path}. `
+      const detail = result.error.startsWith(prefix)
+        ? result.error.slice(prefix.length)
+        : result.error
+      if (
+        detail === SUBMODULE_REMOVAL_REFUSAL ||
+        detail === 'fatal: working trees containing submodules cannot be moved or removed'
+      ) {
+        result = await remove(true)
       }
-    )
+    }
     if (result.ok) {
       removedIds.push(candidate.worktreeId)
       removedIdentities.add(getWorkspaceCleanupCandidateIdentity(candidate))

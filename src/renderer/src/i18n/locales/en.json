@@ -22856,6 +22856,7 @@
           "ignoredFilesUnchecked": "Ignored files not fully checked"
         },
         "confirm": {
+          "permanentRemovalIncludingSubmodules": "This includes unpushed commits, local branches and stashes in their submodules.",
           "deletingTitle_one": "Deleting {{count}} workspace",
           "deletingTitle_other": "Deleting {{count}} workspaces"
         }

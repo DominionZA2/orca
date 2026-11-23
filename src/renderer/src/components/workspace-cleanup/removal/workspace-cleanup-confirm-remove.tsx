@@ -95,15 +95,23 @@ export function WorkspaceCleanupConfirmRemove({
                   })}
                 </span>
               )}
-              {deleting
-                ? t(
-                    'auto.components.workspace.cleanup.WorkspaceCleanupDialog.1d3503357d',
-                    'You can close this and come back while deletion continues.'
-                  )
-                : t(
+              {deleting ? (
+                t(
+                  'auto.components.workspace.cleanup.WorkspaceCleanupDialog.1d3503357d',
+                  'You can close this and come back while deletion continues.'
+                )
+              ) : (
+                <>
+                  {t(
                     'auto.components.workspace.cleanup.WorkspaceCleanupDialog.38ca0b1400',
                     "This permanently deletes their local files. You can't undo this."
+                  )}{' '}
+                  {t(
+                    'components.workspace.cleanup.confirm.permanentRemovalIncludingSubmodules',
+                    'This includes unpushed commits, local branches and stashes in their submodules.'
                   )}
+                </>
+              )}
             </DialogDescription>
             {riskCount > 0 && !deleting ? (
               <p className="mt-1 text-xs text-destructive">
